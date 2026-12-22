@@ -1,0 +1,22 @@
+spring:
+  application:
+    name: metcha-api
+  mvc:
+    apiversion:
+      # /api/v{version}/... 경로의 두 번째 세그먼트(0부터 셈)에서 버전을 읽는다.
+      use:
+        path-segment: 1
+      supported: 1, 2
+
+server:
+  port: 8080
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health, info
