@@ -12,6 +12,8 @@ server:
   port: 8080
 
 springdoc:
+  # GET 요청 InDto(record)를 객체 하나가 아니라 필드별 쿼리 파라미터로 문서화한다.
+  default-flat-param-object: true
   swagger-ui:
     path: /swagger-ui.html
 

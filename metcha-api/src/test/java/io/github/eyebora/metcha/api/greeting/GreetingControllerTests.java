@@ -34,6 +34,19 @@ class GreetingControllerTests {
 	}
 
 	@Test
+	void nameDefaultsToWorld() throws Exception {
+		mvc.perform(get("/api/v1/greetings"))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.message").value("Hello, world!"));
+	}
+
+	@Test
+	void tooLongNameIsRejected() throws Exception {
+		mvc.perform(get("/api/v1/greetings").param("name", "x".repeat(51)))
+			.andExpect(status().isBadRequest());
+	}
+
+	@Test
 	void unsupportedVersionIsRejected() throws Exception {
 		mvc.perform(get("/api/v9/greetings")).andExpect(status().isBadRequest());
 	}
