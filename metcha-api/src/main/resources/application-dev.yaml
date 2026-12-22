@@ -1,0 +1,9 @@
+# dev: PostgreSQL. 접속 정보는 환경 변수로 받는다.
+#   DB_URL=jdbc:postgresql://호스트:5432/metcha
+#   DB_USERNAME=...
+#   DB_PASSWORD=...
+spring:
+  datasource:
+    url: ${DB_URL}
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}

@@ -24,6 +24,25 @@ npm run dev:web      # 웹만 실행 (http://localhost:5173)
 
 개발 서버에서는 웹의 `/api` 요청이 API 서버(8080)로 전달됩니다.
 
+## 프로파일과 DB
+
+| 프로파일 | DB | 접속 정보 |
+| --- | --- | --- |
+| `local` (기본) | H2 메모리, PostgreSQL 호환 모드 | `application-local.yaml`. 서버를 끄면 데이터가 사라집니다. |
+| `dev` | PostgreSQL | 환경 변수 `DB_URL`, `DB_USERNAME`, `DB_PASSWORD` |
+| `prod` | PostgreSQL | 환경 변수 `DB_URL`, `DB_USERNAME`, `DB_PASSWORD` |
+
+```bash
+npm run dev:api        # local
+SPRING_PROFILES_ACTIVE=dev DB_URL=jdbc:postgresql://localhost:5432/metcha \
+  DB_USERNAME=metcha DB_PASSWORD=... npm run dev:api
+```
+
+- local에서는 H2 콘솔(http://localhost:8080/h2-console)을 쓸 수 있습니다. JDBC URL은 `application-local.yaml`의 `url`입니다.
+- 스키마는 Flyway가 만듭니다. 파일은 `metcha-api/src/main/resources/db/migration`에 있고, Hibernate는 Entity와 스키마가 맞는지만 검사합니다(`ddl-auto: validate`).
+- 테이블을 바꿀 때는 새 파일 `V{번호}__{설명}.sql`을 추가합니다. 이미 적용된 마이그레이션 파일은 고치지 않습니다.
+- SQL은 H2(PostgreSQL 모드)와 PostgreSQL에서 모두 동작하게 씁니다.
+
 | 스크립트 | 하는 일 |
 | --- | --- |
 | `npm run build` | API(`gradlew build`)와 웹을 모두 빌드 |
@@ -64,6 +83,7 @@ API 문서는 http://localhost:8080/swagger-ui.html 에서 볼 수 있고, 버�
 
 ```
 요청 ─▶ Controller ─ InDto.toSvo() ─▶ Service(InSvo) ─▶ OutSvo ─ OutDto.from() ─▶ 응답
+                                        └ ServiceImpl ─▶ Dao ─▶ Entity
 ```
 
 - Controller는 `InDto`를 받아 `InSvo`로 바꾼 뒤 Service를 호출하고, 돌려받은 `OutSvo`로 `OutDto`를 만들어 응답합니다.
@@ -117,6 +137,16 @@ class GreetingController {
 }
 ```
 
+### Entity와 DAO
+
+- Entity는 `{리소스}Entity` 이름의 일반 클래스로 만듭니다. JPA가 기본 생성자, 필드 변경, 프록시 상속을 쓰기 때문에 record로는 만들 수 없습니다.
+  - `protected` 기본 생성자(JPA 전용)와 필수 값을 받는 public 생성자를 둡니다.
+  - setter 대신 의미가 드러나는 변경 메서드(예: `rename(...)`)를 씁니다. getter는 필요한 것만 직접 씁니다. Lombok은 쓰지 않습니다.
+  - `equals`는 id로 비교하고, `hashCode`는 클래스 기준 상수를 돌려줍니다.
+  - 임베디드 값 타입(`@Embeddable`)은 record로 만들어도 됩니다.
+- DAO는 `{리소스}Dao` 이름으로 `JpaRepository`를 상속한 인터페이스입니다. 구현은 Spring Data가 만듭니다.
+- Entity와 DAO는 ServiceImpl 안에서만 다룹니다. Entity를 OutSvo로 바꾸는 일도 ServiceImpl에서 합니다. 트랜잭션(`@Transactional`)은 ServiceImpl 메서드에 붙입니다.
+
 ### 규칙 검사
 
 `ArchitectureTests`(ArchUnit)가 아래 규칙을 검사합니다. 어기면 `npm test`가 실패합니다.
@@ -127,3 +157,6 @@ class GreetingController {
 - `@ApiController` 핸들러의 파라미터와 반환값 중 프로젝트 타입은 각각 `@InDto`, `@OutDto`여야 합니다.
 - `*Service`는 인터페이스이고, 메서드는 `@InSvo`를 받고 `@OutSvo`를 돌려줍니다.
 - `*ServiceImpl`은 `@Service`를 붙이고, `Impl`을 뺀 이름의 인터페이스를 구현합니다.
+- `@Entity`는 이름이 `*Entity`여야 하고, `*Entity`에는 `@Entity`를 붙입니다.
+- `*Dao`는 Spring Data `Repository`를 상속한 인터페이스이고, `*ServiceImpl`만 사용합니다.
+- 컨트롤러와 DTO·SVO는 Entity, `jakarta.persistence`, Spring Data에 의존하지 않습니다.

@@ -30,6 +30,7 @@ class GreetingControllerTests {
 		mvc.perform(get("/api/v2/greetings").param("name", "metcha"))
 			.andExpect(status().isOk())
 			.andExpect(jsonPath("$.name").value("metcha"))
+			.andExpect(jsonPath("$.count").isNumber())
 			.andExpect(jsonPath("$.at").exists());
 	}
 

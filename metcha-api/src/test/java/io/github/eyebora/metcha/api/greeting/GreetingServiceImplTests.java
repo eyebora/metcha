@@ -8,18 +8,43 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
 
+/** ServiceImpl + DAO를 H2(Flyway 스키마)로 함께 검증한다. */
+@DataJpaTest
+@Import({ GreetingServiceImpl.class, GreetingServiceImplTests.FixedClock.class })
 class GreetingServiceImplTests {
 
 	static final Instant NOW = Instant.parse("2026-01-01T00:00:00Z");
 
-	GreetingService service = new GreetingServiceImpl(Clock.fixed(NOW, ZoneOffset.UTC));
+	@TestConfiguration(proxyBeanMethods = false)
+	static class FixedClock {
+
+		@Bean
+		Clock clock() {
+			return Clock.fixed(NOW, ZoneOffset.UTC);
+		}
+	}
+
+	@Autowired
+	GreetingService service;
+
+	@Autowired
+	GreetingDao dao;
 
 	@Test
-	void greet() {
-		GreetingOutSvo out = service.greet(new GreetingInSvo("metcha"));
+	void greetSavesHistoryAndCounts() {
+		GreetingOutSvo first = service.greet(new GreetingInSvo("metcha"));
+		GreetingOutSvo second = service.greet(new GreetingInSvo("metcha"));
+		service.greet(new GreetingInSvo("other"));
 
-		assertThat(out).isEqualTo(new GreetingOutSvo("Hello, metcha!", "metcha", NOW));
+		assertThat(first).isEqualTo(new GreetingOutSvo("Hello, metcha!", "metcha", 1, NOW));
+		assertThat(second.count()).isEqualTo(2);
+		assertThat(dao.count()).isEqualTo(3);
 	}
 
 	@Test

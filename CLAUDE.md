@@ -4,7 +4,7 @@ Spring Boot 4.1과 React로 만드는 API 개발 프레임워크. 사용법과 �
 
 ## 구성
 
-- `metcha-api/`: Spring Boot 4.1, Java 25, Gradle(Kotlin DSL). 패키지 `io.github.eyebora.metcha.api`
+- `metcha-api/`: Spring Boot 4.1, Java 25, Gradle(Kotlin DSL), Spring Data JPA, Flyway. 패키지 `io.github.eyebora.metcha.api`
 - `metcha-web/`: React, TypeScript, Vite. 개발 서버가 `/api`를 8080으로 프록시한다.
 - 루트 `package.json`: npm 워크스페이스(`metcha-web`)와 실행 스크립트
 
@@ -17,6 +17,14 @@ Spring Boot 4.1과 React로 만드는 API 개발 프레임워크. 사용법과 �
 - `npm run lint`: 웹 lint (oxlint)
 
 작업을 마치기 전에 `npm test`와 `npm run build`를 통과시킨다.
+
+## 프로파일과 DB
+
+- `local`(기본): H2 메모리, PostgreSQL 호환 모드. `dev`, `prod`: PostgreSQL. 접속 정보는 환경 변수 `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`로만 받는다. 저장소가 공개이므로 접속 정보나 비밀번호를 파일에 쓰지 않는다.
+- 스키마는 Flyway(`src/main/resources/db/migration/V{번호}__{설명}.sql`)로만 바꾼다. `ddl-auto`는 `validate`로 둔다.
+- 이미 커밋된 마이그레이션 파일은 고치지 않는다. 변경은 새 버전 파일로 추가한다.
+- SQL은 H2(PostgreSQL 모드)와 PostgreSQL에서 모두 동작해야 한다. 한쪽 전용 문법을 쓰지 않는다.
+- 테스트는 local 프로파일(H2)로 돈다. 이 PC에는 PostgreSQL과 Docker가 없다.
 
 ## API 버전 관리
 
@@ -33,6 +41,7 @@ Spring Boot 4.1과 React로 만드는 API 개발 프레임워크. 사용법과 �
 - Controller → Service(인터페이스) → ServiceImpl. 흐름은 `InDto.toSvo()` → `Service(InSvo)` → `OutSvo` → `OutDto.from(OutSvo)`.
 - `GreetingService`는 public 인터페이스, `GreetingServiceImpl`은 `@Service`를 붙인 package-private 클래스.
 - API 버전은 웹 계층에서만 다룬다. 버전이 달라도 Service와 SVO는 같은 것을 쓰고, 차이는 OutDto에서만 낸다.
+- Entity와 Dao는 ServiceImpl 안에서만 쓴다. Entity → OutSvo 변환도 ServiceImpl에서 한다. `@Transactional`은 ServiceImpl 메서드에 붙인다.
 - 현재 시각은 `Clock` 빈으로 얻는다(`Instant.now(clock)`). 테스트에서는 `Clock.fixed`를 쓴다.
 
 ## 모델 타입 (DTO·SVO)
@@ -49,8 +58,15 @@ Spring Boot 4.1과 React로 만드는 API 개발 프레임워크. 사용법과 �
 - PATCH처럼 "필드 누락"과 "null"을 구분해야 하면 record로 처리하지 말고 사용자와 방식을 먼저 정한다.
 - 위 규칙의 대부분은 `ArchitectureTests`(ArchUnit)가 검사한다. 규칙을 바꾸면 이 테스트와 README도 함께 고친다. 테스트를 통과시키려고 규칙을 느슨하게 만들지 않는다.
 
+## Entity와 DAO
+
+- Entity: `{리소스}Entity`, `@Entity`를 붙인 일반 클래스(record 불가). `protected` 기본 생성자, 필수 값 생성자, 필요한 getter만. setter 대신 의미 있는 변경 메서드. Lombok 금지. `equals`는 id 비교, `hashCode`는 클래스 기준 상수.
+- `@Embeddable` 값 타입은 record로 만들어도 된다.
+- DAO: `{리소스}Dao extends JpaRepository<…>` 인터페이스. 복잡한 쿼리는 `@Query`로 쓴다.
+- Entity 필드를 바꾸면 Flyway 마이그레이션도 함께 추가한다.
+
 ## 코드 스타일
 
 - Java: 탭 들여쓰기(Spring 스타일). Javadoc과 주석은 한국어로 짧게 쓴다.
-- 새 엔드포인트에는 MockMvc 테스트를, 새 ServiceImpl에는 단위 테스트를 함께 추가한다. 버전별 응답 차이와 검증 실패(400)를 확인한다.
+- 새 엔드포인트에는 MockMvc 테스트를, 새 ServiceImpl에는 `@DataJpaTest` + `@Import(ServiceImpl)` 테스트를 함께 추가한다. 버전별 응답 차이와 검증 실패(400)를 확인한다.
 - 커밋 작성자는 GitHub noreply 주소(저장소 로컬 git 설정)를 쓴다.

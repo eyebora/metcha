@@ -1,0 +1,11 @@
+# local: H2 메모리 DB. 서버를 끄면 데이터가 사라진다.
+spring:
+  datasource:
+    # dev, prod와 SQL이 최대한 같게 동작하도록 PostgreSQL 호환 모드로 연다.
+    url: jdbc:h2:mem:metcha;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1
+    username: sa
+    password:
+  h2:
+    console:
+      # http://localhost:8080/h2-console (JDBC URL은 위의 url)
+      enabled: true

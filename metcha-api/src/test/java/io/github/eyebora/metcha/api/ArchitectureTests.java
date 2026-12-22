@@ -8,6 +8,7 @@ import java.lang.annotation.Annotation;
 import java.util.List;
 import java.util.stream.Stream;
 
+import org.springframework.data.repository.Repository;
 import org.springframework.stereotype.Service;
 import org.springframework.web.bind.annotation.RequestMapping;
 
@@ -32,6 +33,7 @@ import io.github.eyebora.metcha.api.support.version.ApiController;
  *
  * <pre>
  * Controller ─ InDto.toSvo() ─▶ Service(InSvo) ─▶ OutSvo ─ OutDto.from() ─▶ 응답
+ *                                    └ ServiceImpl ─▶ Dao ─▶ Entity
  * </pre>
  */
 @AnalyzeClasses(packages = "io.github.eyebora.metcha.api", importOptions = ImportOption.DoNotIncludeTests.class)
@@ -108,6 +110,41 @@ class ArchitectureTests {
 		.and().areDeclaredInClassesThat().areInterfaces()
 		.should(useProjectTypes(InSvo.class, OutSvo.class))
 		.because("Service는 InSvo를 받고 OutSvo를 돌려준다");
+
+	// --- Entity, Dao ---
+
+	@ArchTest
+	static final ArchRule entities = classes()
+		.that().areAnnotatedWith(jakarta.persistence.Entity.class)
+		.should().haveSimpleNameEndingWith("Entity")
+		.because("JPA Entity는 {리소스}Entity 이름의 일반 클래스다");
+
+	@ArchTest
+	static final ArchRule namedEntitiesAreEntities = classes()
+		.that().haveSimpleNameEndingWith("Entity").and().resideInAPackage(BASE_PACKAGE + "..")
+		.should().beAnnotatedWith(jakarta.persistence.Entity.class);
+
+	@ArchTest
+	static final ArchRule daos = classes()
+		.that().haveSimpleNameEndingWith("Dao").and().resideInAPackage(BASE_PACKAGE + "..")
+		.should().beInterfaces()
+		.andShould().beAssignableTo(Repository.class)
+		.because("Dao는 Spring Data 리포지토리 인터페이스다");
+
+	@ArchTest
+	static final ArchRule daoOnlyUsedByServiceImpl = classes()
+		.that().haveSimpleNameEndingWith("Dao").and().resideInAPackage(BASE_PACKAGE + "..")
+		.should().onlyHaveDependentClassesThat().haveSimpleNameEndingWith("ServiceImpl")
+		.because("Dao는 ServiceImpl만 호출한다");
+
+	@ArchTest
+	static final ArchRule modelsDoNotDependOnPersistence = noClasses()
+		.that().areAnnotatedWith(InDto.class).or().areAnnotatedWith(OutDto.class)
+		.or().areAnnotatedWith(InSvo.class).or().areAnnotatedWith(OutSvo.class)
+		.or().areAnnotatedWith(ApiController.class)
+		.should().dependOnClassesThat().areAnnotatedWith(jakarta.persistence.Entity.class)
+		.orShould().dependOnClassesThat().resideInAnyPackage("jakarta.persistence..", "org.springframework.data..")
+		.because("Entity와 Dao는 ServiceImpl 안에서만 다루고, 밖으로는 OutSvo로 바꿔 내보낸다");
 
 	// --- helpers ---
 
