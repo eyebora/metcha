@@ -65,6 +65,26 @@ class ArchitectureTests {
 		.should(beAnnotatedWithMatchingModelAnnotation())
 		.because("이름이 InDto/OutDto/InSvo/OutSvo로 끝나면 같은 이름의 애너테이션을 붙인다");
 
+	// --- 필드 메타 정보 ---
+
+	@ArchTest
+	static final ArchRule modelFieldsHaveTerm = classes()
+		.that(areModels()).and().resideOutsideOfPackage(BASE_PACKAGE + ".support..")
+		.should(haveFieldOnEveryComponent())
+		.because("DTO·SVO 필드의 한글명, 길이 등은 표준 용어 사전(Term)에서 온다: @Field(Term.X)");
+
+	@ArchTest
+	static final ArchRule modelsDoNotUseValidationConstraints = noClasses()
+		.that(areModels())
+		.should().dependOnClassesThat().resideInAPackage("jakarta.validation.constraints..")
+		.because("입력 검증은 @Field 메타 정보로 한다. @Size, @NotBlank 등을 따로 쓰지 않는다");
+
+	@ArchTest
+	static final ArchRule maskedModelsUseMasker = classes()
+		.that(areModels())
+		.should(useMaskerInToStringWhenMasked())
+		.because("마스킹 대상 필드가 있으면 toString()에서 Masker.toString(this)를 돌려준다");
+
 	// --- 의존 방향 ---
 
 	@ArchTest
@@ -126,6 +146,15 @@ class ArchitectureTests {
 		.that().areAnnotatedWith(jakarta.persistence.Entity.class)
 		.should(haveNotDeletedRestriction())
 		.because("논리 삭제된 행은 조회에서 빠져야 한다: @SQLRestriction(BaseEntity.NOT_DELETED)");
+
+	@ArchTest
+	static final ArchRule entityFieldsHaveTerm = classes()
+		.that().areAnnotatedWith(jakarta.persistence.Entity.class)
+		.or().areAnnotatedWith(jakarta.persistence.MappedSuperclass.class)
+		.and().resideInAPackage(BASE_PACKAGE + "..")
+		.should(haveTermOnPersistentFields())
+		.because("Entity 필드의 한글명, 길이, 필수 여부는 @Field(Term.X)가 정한다. "
+				+ "@Column에는 length, precision, scale, nullable을 쓰지 않는다(DB와의 일치는 EntityTermSchemaTests가 검사)");
 
 	@ArchTest
 	static final ArchRule noPhysicalDelete = noClasses()
@@ -227,6 +256,78 @@ class ArchitectureTests {
 				String expected = item.getSimpleName().replaceFirst("Impl$", "");
 				boolean ok = item.getRawInterfaces().stream().anyMatch(i -> i.getSimpleName().equals(expected));
 				events.add(new SimpleConditionEvent(item, ok, item.getName() + " does not implement " + expected));
+			}
+		};
+	}
+
+	static ArchCondition<JavaClass> haveTermOnPersistentFields() {
+		return new ArchCondition<>("have @Field on persistent fields and no size/nullability in @Column") {
+			@Override
+			public void check(JavaClass item, ConditionEvents events) {
+				for (java.lang.reflect.Field f : item.reflect().getDeclaredFields()) {
+					int mod = f.getModifiers();
+					if (java.lang.reflect.Modifier.isStatic(mod) || java.lang.reflect.Modifier.isTransient(mod)
+							|| f.isAnnotationPresent(jakarta.persistence.Transient.class)) {
+						continue;
+					}
+					String where = item.getSimpleName() + "." + f.getName();
+					events.add(new SimpleConditionEvent(item,
+							f.isAnnotationPresent(io.github.eyebora.metcha.api.support.meta.Field.class),
+							where + " has no @Field"));
+					jakarta.persistence.Column c = f.getAnnotation(jakarta.persistence.Column.class);
+					if (c != null) {
+						boolean ok = c.length() == 255 && c.precision() == 0 && c.scale() == 0 && c.nullable();
+						events.add(new SimpleConditionEvent(item, ok,
+								where + " sets length/precision/scale/nullable in @Column; use the term instead"));
+					}
+				}
+			}
+		};
+	}
+
+	static com.tngtech.archunit.base.DescribedPredicate<JavaClass> areModels() {
+		return new com.tngtech.archunit.base.DescribedPredicate<>("are DTO/SVO models") {
+			@Override
+			public boolean test(JavaClass c) {
+				return MODELS.stream().anyMatch(c::isAnnotatedWith);
+			}
+		};
+	}
+
+	static ArchCondition<JavaClass> haveFieldOnEveryComponent() {
+		return new ArchCondition<>("have @Field on every record component") {
+			@Override
+			public void check(JavaClass item, ConditionEvents events) {
+				Class<?> type = item.reflect();
+				if (!type.isRecord()) {
+					return;
+				}
+				for (java.lang.reflect.RecordComponent c : type.getRecordComponents()) {
+					boolean ok = c.isAnnotationPresent(io.github.eyebora.metcha.api.support.meta.Field.class);
+					events.add(new SimpleConditionEvent(item, ok, item.getName() + "." + c.getName() + " has no @Field"));
+				}
+			}
+		};
+	}
+
+	static ArchCondition<JavaClass> useMaskerInToStringWhenMasked() {
+		return new ArchCondition<>("call Masker.toString in toString() when a field is masked") {
+			@Override
+			public void check(JavaClass item, ConditionEvents events) {
+				boolean masked = io.github.eyebora.metcha.api.support.meta.FieldMeta.of(item.reflect())
+					.stream()
+					.anyMatch(f -> f.spec().mask() != io.github.eyebora.metcha.api.support.meta.MaskType.NONE);
+				if (!masked) {
+					return;
+				}
+				boolean ok = item.tryGetMethod("toString")
+					.map(m -> m.getMethodCallsFromSelf()
+						.stream()
+						.anyMatch(call -> call.getTargetOwner().isEquivalentTo(io.github.eyebora.metcha.api.support.meta.Masker.class)
+								&& call.getName().equals("toString")))
+					.orElse(false);
+				events.add(new SimpleConditionEvent(item, ok,
+						item.getName() + " has masked fields but toString() does not call Masker.toString(this)"));
 			}
 		};
 	}

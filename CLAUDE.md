@@ -36,6 +36,16 @@ Spring Boot 4.1과 React로 만드는 API 개발 프레임워크. 사용법과 �
   - `support/version/ApiDocsConfig`의 Swagger 그룹
 - 컨트롤러 클래스와 핸들러 메서드는 package-private으로 둔다.
 
+## 필드 메타 정보 (표준 용어)
+
+- DTO·SVO의 모든 record 컴포넌트에 `@Field(Term.X)`를 붙인다. 필수는 `required = true`, 새 버전에서 생긴 필드는 `since = "2"`.
+- 한글명, 길이, 종류, 자릿수, 형식, 정규식, 마스킹, 공통코드, 암호화, 설명, 예시는 `term/Term.java`에만 정의한다. 필드마다 따로 적지 않는다.
+- 맞는 용어가 없으면 `Term`에 새 용어를 추가한다. 비슷한 용어가 이미 있으면 그것을 쓴다. 용어 이름은 영문 대문자 스네이크 케이스, 한글명은 사용자에게 보일 말로 쓴다.
+- 길이는 바이트 수다. `metcha.meta.charset`(UTF-8 기본, MS949, EUC-KR)으로 센다. UTF-8 한글 3바이트, MS949·EUC-KR 한글 2바이트. DB 컬럼 `varchar(n)`은 용어 길이 이상으로 잡는다.
+- 마스킹 대상 필드(`mask != NONE`)가 있는 record는 `toString()`을 `return Masker.toString(this);`로 바꾼다.
+- 메타 API(`/api/v{n}/meta/terms`, `/meta/models`, `/meta/models/{name}`)는 DTO와 용어만 내보낸다. SVO와 암호화 여부는 내보내지 않는다.
+- 입력 검증 실패는 `ApiExceptionHandler`가 Problem Detail(400) + `errors[{field, message}]`로 응답한다.
+
 ## 계층 구조
 
 - Controller → Service(인터페이스) → ServiceImpl. 흐름은 `InDto.toSvo()` → `Service(InSvo)` → `OutSvo` → `OutDto.from(OutSvo)`.
@@ -51,7 +61,7 @@ Spring Boot 4.1과 React로 만드는 API 개발 프레임워크. 사용법과 �
 - DTO는 한 버전 전용이면 끝에 `V{버전}`을 붙인다(`GreetingOutDtoV2`). 여러 버전이 쓰면 붙이지 않는다. SVO에는 버전을 붙이지 않는다.
 - 기능 패키지(예: `greeting`)에 파일 하나씩 둔다.
 - 변환은 웹 계층에서: `InDto.toSvo()`, `OutDto.from(OutSvo)`. SVO와 Service는 DTO를 import하지 않는다.
-- 웹 입력 검증은 InDto 컴포넌트의 Bean Validation 애너테이션과 컨트롤러 파라미터의 `@Valid`로 한다. 서비스 불변 조건은 InSvo compact 생성자에서 확인한다.
+- 웹 입력 검증은 `@Field` 메타 정보로 한다. 컨트롤러 파라미터에 `@Valid`만 붙인다. `@Size`, `@NotBlank` 등 `jakarta.validation.constraints`는 DTO·SVO에 쓰지 않는다. 서비스 불변 조건은 InSvo compact 생성자에서 확인한다.
 - 기본값과 정규화는 compact 생성자에서 한다. 컬렉션은 `List.copyOf()` 등으로 불변으로 만든다.
 - GET은 InDto를 애너테이션 없이 받는다(쿼리 파라미터 바인딩). `@ModelAttribute`나 `@ParameterObject`는 붙이지 않는다. Swagger 표시는 `springdoc.default-flat-param-object`가 맡는다. POST/PUT은 `@RequestBody`.
 - 엔티티나 도메인 객체를 그대로 응답하지 않는다.
@@ -64,8 +74,10 @@ Spring Boot 4.1과 React로 만드는 API 개발 프레임워크. 사용법과 �
 - 모든 `@Entity`에 `@SQLRestriction(BaseEntity.NOT_DELETED)`를 붙인다.
 - 감사 컬럼(`created_by/at`, `updated_by/at`, `deleted_by/at`)은 `BaseEntity`에 있다. Entity에서 직접 채우지 않는다. 사용자 id는 `JpaAuditingConfig`의 `AuditorAware`(지금은 고정값 `system`), 시각은 `Clock` 빈에서 온다.
 - 삭제는 논리 삭제만 한다: `entity.delete()`. DAO의 `delete*`, `deleteAll*`, 벌크 `delete` 쿼리는 쓰지 않는다.
-- 새 테이블 DDL에는 감사 컬럼 6개를 넣는다(`created_*`, `updated_*`는 not null, `deleted_*`는 null 허용). 사용자 id는 `varchar(100)`, 시각은 `timestamp with time zone`.
+- 새 테이블 DDL에는 감사 컬럼 6개를 넣는다(용어 `CREATED_BY` 등과 일치)(`created_*`, `updated_*`는 not null, `deleted_*`는 null 허용). 사용자 id는 `varchar(100)`, 시각은 `timestamp with time zone`.
 - PK는 `BaseEntity`의 UUIDv7 `id`(`@UuidGenerator(style = VERSION_7)`)다. Entity에 `@Id`, `equals`, `hashCode`를 따로 두지 않는다. DDL 컬럼은 `id uuid primary key`, FK도 `uuid`. DB 쪽 기본값(`gen_random_uuid()` 등)은 쓰지 않는다.
+- Entity 필드에도 `@Field(Term.X, required = …)`를 붙인다(DTO와 같은 사전). `@Column`에는 `length`, `precision`, `scale`, `nullable`을 쓰지 않는다. `@Column`은 `name`, `updatable`, `insertable`이 필요할 때만.
+- Flyway DDL은 용어와 정확히 같게 쓴다: text/code `varchar(길이)`, number `numeric(p,s)`(19,0=bigint, 10,0=integer 허용), dateTime `timestamp with time zone`, uuid `uuid`, `required = true` ↔ `not null`. `EntityTermSchemaTests`가 검사한다.
 - `@Embeddable` 값 타입은 record로 만들어도 된다.
 - DAO: `{리소스}Dao extends JpaRepository<{리소스}Entity, UUID>` 인터페이스. 복잡한 쿼리는 `@Query`로 쓴다.
 - Entity 필드를 바꾸면 Flyway 마이그레이션도 함께 추가한다.

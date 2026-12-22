@@ -4,8 +4,9 @@ import java.util.Objects;
 
 import org.hibernate.annotations.SQLRestriction;
 
+import io.github.eyebora.metcha.api.support.meta.Field;
 import io.github.eyebora.metcha.api.support.persistence.BaseEntity;
-import jakarta.persistence.Column;
+import io.github.eyebora.metcha.api.term.Term;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Table;
 
@@ -15,10 +16,10 @@ import jakarta.persistence.Table;
 @SQLRestriction(BaseEntity.NOT_DELETED)
 public class GreetingEntity extends BaseEntity {
 
-	@Column(nullable = false, length = 50)
+	@Field(value = Term.PERSON_NAME, required = true)
 	private String name;
 
-	@Column(nullable = false, length = 100)
+	@Field(value = Term.GREETING_MESSAGE, required = true)
 	private String message;
 
 	/** JPA 전용. */

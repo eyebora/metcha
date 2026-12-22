@@ -16,6 +16,11 @@ spring:
       # 스키마는 Flyway(db/migration)가 만든다. Hibernate는 Entity와 맞는지만 검사한다.
       ddl-auto: validate
 
+metcha:
+  meta:
+    # 용어 길이(바이트)를 셀 인코딩: UTF-8, MS949, EUC-KR
+    charset: UTF-8
+
 server:
   port: 8080
 

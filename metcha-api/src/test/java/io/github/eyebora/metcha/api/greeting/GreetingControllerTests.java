@@ -42,9 +42,16 @@ class GreetingControllerTests {
 	}
 
 	@Test
+	void nameUpTo50BytesInUtf8() throws Exception {
+		mvc.perform(get("/api/v1/greetings").param("name", "가".repeat(16))).andExpect(status().isOk());
+	}
+
+	@Test
 	void tooLongNameIsRejected() throws Exception {
-		mvc.perform(get("/api/v1/greetings").param("name", "x".repeat(51)))
-			.andExpect(status().isBadRequest());
+		mvc.perform(get("/api/v1/greetings").param("name", "가".repeat(17)))
+			.andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.errors[0].field").value("name"))
+			.andExpect(jsonPath("$.errors[0].message").value("이름은 50바이트(UTF-8) 이하여야 합니다. 현재 51바이트입니다."));
 	}
 
 	@Test

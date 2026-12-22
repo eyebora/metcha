@@ -11,6 +11,8 @@ import org.springframework.data.annotation.LastModifiedBy;
 import org.springframework.data.annotation.LastModifiedDate;
 import org.springframework.data.jpa.domain.support.AuditingEntityListener;
 
+import io.github.eyebora.metcha.api.support.meta.Field;
+import io.github.eyebora.metcha.api.term.Term;
 import jakarta.persistence.Column;
 import jakarta.persistence.EntityListeners;
 import jakarta.persistence.Id;
@@ -37,27 +39,31 @@ public abstract class BaseEntity {
 
 	@Id
 	@UuidGenerator(style = UuidGenerator.Style.VERSION_7)
+	@Field(value = Term.ID, required = true)
 	private UUID id;
 
 	@CreatedBy
-	@Column(nullable = false, updatable = false, length = 100)
+	@Column(updatable = false)
+	@Field(value = Term.CREATED_BY, required = true)
 	private String createdBy;
 
 	@CreatedDate
-	@Column(nullable = false, updatable = false)
+	@Column(updatable = false)
+	@Field(value = Term.CREATED_AT, required = true)
 	private Instant createdAt;
 
 	@LastModifiedBy
-	@Column(nullable = false, length = 100)
+	@Field(value = Term.UPDATED_BY, required = true)
 	private String updatedBy;
 
 	@LastModifiedDate
-	@Column(nullable = false)
+	@Field(value = Term.UPDATED_AT, required = true)
 	private Instant updatedAt;
 
-	@Column(length = 100)
+	@Field(Term.DELETED_BY)
 	private String deletedBy;
 
+	@Field(Term.DELETED_AT)
 	private Instant deletedAt;
 
 	@Transient
