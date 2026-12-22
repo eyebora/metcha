@@ -139,10 +139,47 @@ class GreetingController {
 
 ### Entity와 DAO
 
+PK는 모두 UUIDv7입니다. 앞부분이 생성 시각이라 시간 순으로 정렬되므로, 무작위 UUID(v4)와 달리 인덱스에 순서대로 쌓입니다. id는 저장할 때 애플리케이션(Hibernate `@UuidGenerator`)이 만들고, DB 컬럼 타입은 `uuid`입니다.
+
+### 감사 컬럼과 논리 삭제
+
+모든 테이블은 `BaseEntity`의 감사 컬럼 6개를 가집니다.
+
+| 동작 | 사용자 id | 시각 | 채우는 곳 |
+| --- | --- | --- | --- |
+| 등록 | `created_by` | `created_at` | Spring Data Auditing |
+| 변경 | `updated_by` | `updated_at` | Spring Data Auditing (등록 때도 같은 값) |
+| 삭제 | `deleted_by` | `deleted_at` | `SoftDeleteListener` |
+
+- 사용자 id는 `varchar(100)`이고, 시각은 `Clock` 빈 기준의 `timestamp with time zone`입니다.
+- 아직 인증이 없어서 사용자 id는 항상 `system`입니다. 인증을 붙이면 `JpaAuditingConfig`의 `AuditorAware` 빈만 바꾸면 됩니다.
+- 삭제는 논리 삭제입니다. `entity.delete()`를 부르면 트랜잭션이 끝날 때 `deleted_by`, `deleted_at`이 채워집니다. DAO의 `delete*` 메서드는 쓰지 않습니다.
+- 각 Entity에 `@SQLRestriction(BaseEntity.NOT_DELETED)`를 붙입니다. 그러면 DAO의 조회와 count에서 삭제된 행이 자동으로 빠집니다.
+
+```java
+@Entity
+@Table(name = "greeting")
+@SQLRestriction(BaseEntity.NOT_DELETED)
+public class GreetingEntity extends BaseEntity { ... }
+```
+
+```sql
+create table greeting (
+    id         uuid primary key,
+    ...                                   -- 업무 컬럼
+    created_by varchar(100)             not null,
+    created_at timestamp with time zone not null,
+    updated_by varchar(100)             not null,
+    updated_at timestamp with time zone not null,
+    deleted_by varchar(100),
+    deleted_at timestamp with time zone
+);
+```
+
 - Entity는 `{리소스}Entity` 이름의 일반 클래스로 만듭니다. JPA가 기본 생성자, 필드 변경, 프록시 상속을 쓰기 때문에 record로는 만들 수 없습니다.
   - `protected` 기본 생성자(JPA 전용)와 필수 값을 받는 public 생성자를 둡니다.
   - setter 대신 의미가 드러나는 변경 메서드(예: `rename(...)`)를 씁니다. getter는 필요한 것만 직접 씁니다. Lombok은 쓰지 않습니다.
-  - `equals`는 id로 비교하고, `hashCode`는 클래스 기준 상수를 돌려줍니다.
+  - 모든 Entity는 `BaseEntity`(`support.persistence`)를 상속하고 `@SQLRestriction(BaseEntity.NOT_DELETED)`를 붙입니다. PK `id`, 감사 컬럼, `equals`, `hashCode`는 `BaseEntity`에 있으므로 Entity에서 따로 만들지 않습니다.
   - 임베디드 값 타입(`@Embeddable`)은 record로 만들어도 됩니다.
 - DAO는 `{리소스}Dao` 이름으로 `JpaRepository`를 상속한 인터페이스입니다. 구현은 Spring Data가 만듭니다.
 - Entity와 DAO는 ServiceImpl 안에서만 다룹니다. Entity를 OutSvo로 바꾸는 일도 ServiceImpl에서 합니다. 트랜잭션(`@Transactional`)은 ServiceImpl 메서드에 붙입니다.
@@ -157,6 +194,8 @@ class GreetingController {
 - `@ApiController` 핸들러의 파라미터와 반환값 중 프로젝트 타입은 각각 `@InDto`, `@OutDto`여야 합니다.
 - `*Service`는 인터페이스이고, 메서드는 `@InSvo`를 받고 `@OutSvo`를 돌려줍니다.
 - `*ServiceImpl`은 `@Service`를 붙이고, `Impl`을 뺀 이름의 인터페이스를 구현합니다.
-- `@Entity`는 이름이 `*Entity`여야 하고, `*Entity`에는 `@Entity`를 붙입니다.
+- `@Entity`는 이름이 `*Entity`이고 `BaseEntity`를 상속해야 합니다. `*Entity`에는 `@Entity`를 붙입니다(`@MappedSuperclass` 제외).
+- 모든 `@Entity`에는 `@SQLRestriction(BaseEntity.NOT_DELETED)`를 붙여야 합니다.
 - `*Dao`는 Spring Data `Repository`를 상속한 인터페이스이고, `*ServiceImpl`만 사용합니다.
+- DAO의 `delete*` 메서드를 호출하지 않습니다(물리 삭제 금지).
 - 컨트롤러와 DTO·SVO는 Entity, `jakarta.persistence`, Spring Data에 의존하지 않습니다.

@@ -26,6 +26,7 @@ import io.github.eyebora.metcha.api.support.model.InDto;
 import io.github.eyebora.metcha.api.support.model.InSvo;
 import io.github.eyebora.metcha.api.support.model.OutDto;
 import io.github.eyebora.metcha.api.support.model.OutSvo;
+import io.github.eyebora.metcha.api.support.persistence.BaseEntity;
 import io.github.eyebora.metcha.api.support.version.ApiController;
 
 /**
@@ -117,11 +118,31 @@ class ArchitectureTests {
 	static final ArchRule entities = classes()
 		.that().areAnnotatedWith(jakarta.persistence.Entity.class)
 		.should().haveSimpleNameEndingWith("Entity")
-		.because("JPA Entity는 {리소스}Entity 이름의 일반 클래스다");
+		.andShould().beAssignableTo(BaseEntity.class)
+		.because("JPA Entity는 BaseEntity(UUIDv7 PK)를 상속한 {리소스}Entity 이름의 일반 클래스다");
+
+	@ArchTest
+	static final ArchRule entitiesHideDeletedRows = classes()
+		.that().areAnnotatedWith(jakarta.persistence.Entity.class)
+		.should(haveNotDeletedRestriction())
+		.because("논리 삭제된 행은 조회에서 빠져야 한다: @SQLRestriction(BaseEntity.NOT_DELETED)");
+
+	@ArchTest
+	static final ArchRule noPhysicalDelete = noClasses()
+		.that().resideInAPackage(BASE_PACKAGE + "..")
+		.should().callMethodWhere(new com.tngtech.archunit.base.DescribedPredicate<>("Repository delete*") {
+			@Override
+			public boolean test(com.tngtech.archunit.core.domain.JavaMethodCall call) {
+				return call.getName().startsWith("delete")
+						&& call.getTargetOwner().isAssignableTo(Repository.class);
+			}
+		})
+		.because("삭제는 entity.delete()로 하는 논리 삭제다. DAO의 delete*는 행을 물리적으로 지운다");
 
 	@ArchTest
 	static final ArchRule namedEntitiesAreEntities = classes()
 		.that().haveSimpleNameEndingWith("Entity").and().resideInAPackage(BASE_PACKAGE + "..")
+		.and().areNotAnnotatedWith(jakarta.persistence.MappedSuperclass.class)
 		.should().beAnnotatedWith(jakarta.persistence.Entity.class);
 
 	@ArchTest
@@ -206,6 +227,19 @@ class ArchitectureTests {
 				String expected = item.getSimpleName().replaceFirst("Impl$", "");
 				boolean ok = item.getRawInterfaces().stream().anyMatch(i -> i.getSimpleName().equals(expected));
 				events.add(new SimpleConditionEvent(item, ok, item.getName() + " does not implement " + expected));
+			}
+		};
+	}
+
+	static ArchCondition<JavaClass> haveNotDeletedRestriction() {
+		return new ArchCondition<>("have @SQLRestriction(BaseEntity.NOT_DELETED)") {
+			@Override
+			public void check(JavaClass item, ConditionEvents events) {
+				org.hibernate.annotations.SQLRestriction r = item.reflect()
+					.getAnnotation(org.hibernate.annotations.SQLRestriction.class);
+				boolean ok = r != null && BaseEntity.NOT_DELETED.equals(r.value());
+				events.add(new SimpleConditionEvent(item, ok,
+						item.getName() + " is not annotated with @SQLRestriction(BaseEntity.NOT_DELETED)"));
 			}
 		};
 	}

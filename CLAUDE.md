@@ -60,13 +60,18 @@ Spring Boot 4.1과 React로 만드는 API 개발 프레임워크. 사용법과 �
 
 ## Entity와 DAO
 
-- Entity: `{리소스}Entity`, `@Entity`를 붙인 일반 클래스(record 불가). `protected` 기본 생성자, 필수 값 생성자, 필요한 getter만. setter 대신 의미 있는 변경 메서드. Lombok 금지. `equals`는 id 비교, `hashCode`는 클래스 기준 상수.
+- Entity: `{리소스}Entity`, `@Entity`를 붙인 일반 클래스(record 불가). `BaseEntity`를 반드시 상속한다. `protected` 기본 생성자, 필수 값 생성자, 필요한 getter만. setter 대신 의미 있는 변경 메서드. Lombok 금지.
+- 모든 `@Entity`에 `@SQLRestriction(BaseEntity.NOT_DELETED)`를 붙인다.
+- 감사 컬럼(`created_by/at`, `updated_by/at`, `deleted_by/at`)은 `BaseEntity`에 있다. Entity에서 직접 채우지 않는다. 사용자 id는 `JpaAuditingConfig`의 `AuditorAware`(지금은 고정값 `system`), 시각은 `Clock` 빈에서 온다.
+- 삭제는 논리 삭제만 한다: `entity.delete()`. DAO의 `delete*`, `deleteAll*`, 벌크 `delete` 쿼리는 쓰지 않는다.
+- 새 테이블 DDL에는 감사 컬럼 6개를 넣는다(`created_*`, `updated_*`는 not null, `deleted_*`는 null 허용). 사용자 id는 `varchar(100)`, 시각은 `timestamp with time zone`.
+- PK는 `BaseEntity`의 UUIDv7 `id`(`@UuidGenerator(style = VERSION_7)`)다. Entity에 `@Id`, `equals`, `hashCode`를 따로 두지 않는다. DDL 컬럼은 `id uuid primary key`, FK도 `uuid`. DB 쪽 기본값(`gen_random_uuid()` 등)은 쓰지 않는다.
 - `@Embeddable` 값 타입은 record로 만들어도 된다.
-- DAO: `{리소스}Dao extends JpaRepository<…>` 인터페이스. 복잡한 쿼리는 `@Query`로 쓴다.
+- DAO: `{리소스}Dao extends JpaRepository<{리소스}Entity, UUID>` 인터페이스. 복잡한 쿼리는 `@Query`로 쓴다.
 - Entity 필드를 바꾸면 Flyway 마이그레이션도 함께 추가한다.
 
 ## 코드 스타일
 
 - Java: 탭 들여쓰기(Spring 스타일). Javadoc과 주석은 한국어로 짧게 쓴다.
-- 새 엔드포인트에는 MockMvc 테스트를, 새 ServiceImpl에는 `@DataJpaTest` + `@Import(ServiceImpl)` 테스트를 함께 추가한다. 버전별 응답 차이와 검증 실패(400)를 확인한다.
+- 새 엔드포인트에는 MockMvc 테스트를, 새 ServiceImpl에는 `@DataJpaTest` + `@Import({ServiceImpl, JpaAuditingConfig, 고정 Clock})` 테스트를 함께 추가한다. 버전별 응답 차이와 검증 실패(400)를 확인한다.
 - 커밋 작성자는 GitHub noreply 주소(저장소 로컬 git 설정)를 쓴다.
